@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/) and this project adheres to
 (or is loosely based on) Semantic Versioning.
 
+## [0.17.7-alpha] - 2026-11-30
+
+### Changed
+
+- Bumped `muxio`-family crates from `0.17.2-alpha` to `0.17.5-alpha`.
+- Bumped `clap` from `4.6.7` to `4.6.10`.
+- Bumped `crc32fast` from `1.5.4` to `1.5.6`.
+- Bumped `rand` from `0.10.3` to `0.10.4`.
+- Bumped `walkdir` from `2.5.0` to `2.5.1`.
+- Bumped `xxhash-rust` from `0.8.19` to `0.8.21`.
+
 ## [0.17.6-alpha] - 2026-11-11
 
 ### Changed
