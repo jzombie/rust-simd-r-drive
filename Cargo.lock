@@ -1314,9 +1314,9 @@ dependencies = [
 
 [[package]]
 name = "muxio-core"
-version = "0.17.2-alpha"
+version = "0.17.5-alpha"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ec9e973ee9f06fb599b7b10ccf7fe0b85ac0ccec6a41f0b2c753e3c1f70330a1"
+checksum = "4b7252223acff5c01fe65f39d38930baf9167f88352a5e8c7c9582846d381fd4"
 dependencies = [
  "once_cell",
  "tracing",
@@ -1324,9 +1324,9 @@ dependencies = [
 
 [[package]]
 name = "muxio-rpc-service"
-version = "0.17.2-alpha"
+version = "0.17.5-alpha"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "774ebc6f61c42a051437cde77c2190e4c54a81316613a3743b0acc64e174baf6"
+checksum = "7e635752d689f6cf9526f5cc9dd4cd5ea19c53f54e2f2e25a9a65b80519141c3"
 dependencies = [
  "bitcode",
  "num_enum",
@@ -1335,9 +1335,9 @@ dependencies = [
 
 [[package]]
 name = "muxio-rpc-service-caller"
-version = "0.17.2-alpha"
+version = "0.17.5-alpha"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7d35755fe4259805b40b447156de5a1d85267018a9defeca96256c635232b41c"
+checksum = "406ffc0e7003a14e3f9e9475c17c52ca5412191ee14889e9246ddc22b4f4b6b7"
 dependencies = [
  "async-trait",
  "futures",
@@ -1349,9 +1349,9 @@ dependencies = [
 
 [[package]]
 name = "muxio-rpc-service-endpoint"
-version = "0.17.2-alpha"
+version = "0.17.5-alpha"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "83a55fdcdd8cbb01454b745673a7f2010574b220c1756b92f16bb95bba6ff609"
+checksum = "b55fa2f501a909b3e5885dd8e865c0aea295093c16b893576e319f7b81dcb99c"
 dependencies = [
  "async-trait",
  "bitcode",
@@ -1365,9 +1365,9 @@ dependencies = [
 
 [[package]]
 name = "muxio-tokio-rpc-client"
-version = "0.17.2-alpha"
+version = "0.17.5-alpha"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ff6776ec6b6e9fce704a8c182e0b959827e2ec28917cea431c3478f8516c75b8"
+checksum = "7b70b4b50e6c17dfdaf28f64bb910ca02f523a79b5746145b15e1609e3b54cfa"
 dependencies = [
  "async-trait",
  "bytes",
@@ -1384,9 +1384,9 @@ dependencies = [
 
 [[package]]
 name = "muxio-tokio-rpc-server"
-version = "0.17.2-alpha"
+version = "0.17.5-alpha"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f9ec105bab0d287ac6caae32495992be8b98dec69472e0ebd065d1b682efa43a"
+checksum = "4483f0cf9fae5d51e98cb4dccb3fded2bfed5329384758df525bea066ac69272"
 dependencies = [
  "async-trait",
  "axum",
