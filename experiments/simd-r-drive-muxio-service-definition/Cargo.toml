@@ -14,3 +14,6 @@ publish.workspace = true
 bitcode = { workspace = true }
 muxio-rpc-service = { workspace = true }
 
+[lints]
+workspace = true
+
