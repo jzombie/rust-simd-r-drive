@@ -291,7 +291,7 @@ checksum = "82f6aeea286b8eb4dd3431a1be1b59d290ace00f5bfd8e2a159bc2a05e2c1667"
 dependencies = [
  "proc-macro2",
  "quote",
- "syn 3.0.4",
+ "syn 3.0.10",
 ]
 
 [[package]]
@@ -521,9 +521,9 @@ dependencies = [
 
 [[package]]
 name = "clap"
-version = "4.6.7"
+version = "4.6.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "aa8876b300ab35ba921adea3dfd70157a46249b33f95c9084ae5709785478946"
+checksum = "50066ca966813ca8957ee15361752f19424a8ff620dbe9c8993d9f99d99b04b3"
 dependencies = [
  "clap_builder",
  "clap_derive",
@@ -531,9 +531,9 @@ dependencies = [
 
 [[package]]
 name = "clap_builder"
-version = "4.6.7"
+version = "4.6.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ec0797fb7aeb1406c84efac526901f7ec3ead2124f946b494e72879d4b54704d"
+checksum = "a0ed97c96ef4efb3cc84e09fa388df4463e7cc3224ec38d7b1d9e45749333590"
 dependencies = [
  "anstream",
  "anstyle",
@@ -543,14 +543,14 @@ dependencies = [
 
 [[package]]
 name = "clap_derive"
-version = "4.6.7"
+version = "4.6.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f9c751b79415d4e559e3d1fcf128e09e720eb673a06d26cf6f392d37d75b66e0"
+checksum = "b4c174f11f949b9ca8c60580925e282b9cbd5454750e506f08648b2038080cd7"
 dependencies = [
  "heck",
  "proc-macro2",
  "quote",
- "syn 3.0.4",
+ "syn 3.0.10",
 ]
 
 [[package]]
@@ -617,9 +617,9 @@ dependencies = [
 
 [[package]]
 name = "crc32fast"
-version = "1.5.4"
+version = "1.5.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5f97d3416d5337d15c4b0d78c8c91df922ca143f57ec20e2d1c188333047ef04"
+checksum = "fd9ae8fcb3ea71b0b26338b4ffb13006bb175de8fd07921089a906ce7e5e6945"
 dependencies = [
  "cfg-if",
 ]
@@ -707,20 +707,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ce6e4c961d6cd6c9a86db418387425e8bdeaf05b3c8bc1411e6dca4c252f1453"
 dependencies = [
  "hybrid-array",
-]
-
-[[package]]
-name = "dashmap"
-version = "6.2.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e6361d5c062261c78a176addb82d4c821ae42bed6089de0e12603cd25de2059c"
-dependencies = [
- "cfg-if",
- "crossbeam-utils",
- "hashbrown 0.14.5",
- "lock_api",
- "once_cell",
- "parking_lot_core",
 ]
 
 [[package]]
@@ -861,7 +847,7 @@ checksum = "9fb9654ba8355388abeb8dcb4fc62f511300867002afc858860463bdd9fe0c44"
 dependencies = [
  "proc-macro2",
  "quote",
- "syn 3.0.4",
+ "syn 3.0.10",
 ]
 
 [[package]]
@@ -957,12 +943,6 @@ dependencies = [
  "num-traits",
  "zerocopy",
 ]
-
-[[package]]
-name = "hashbrown"
-version = "0.14.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e5274423e17b7c9fc20b6e7e208532f9b19825d82dfd615708b70edd83df41f1"
 
 [[package]]
 name = "hashbrown"
@@ -1314,9 +1294,9 @@ dependencies = [
 
 [[package]]
 name = "muxio-core"
-version = "0.17.2-alpha"
+version = "0.17.5-alpha"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ec9e973ee9f06fb599b7b10ccf7fe0b85ac0ccec6a41f0b2c753e3c1f70330a1"
+checksum = "4b7252223acff5c01fe65f39d38930baf9167f88352a5e8c7c9582846d381fd4"
 dependencies = [
  "once_cell",
  "tracing",
@@ -1324,9 +1304,9 @@ dependencies = [
 
 [[package]]
 name = "muxio-rpc-service"
-version = "0.17.2-alpha"
+version = "0.17.5-alpha"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "774ebc6f61c42a051437cde77c2190e4c54a81316613a3743b0acc64e174baf6"
+checksum = "7e635752d689f6cf9526f5cc9dd4cd5ea19c53f54e2f2e25a9a65b80519141c3"
 dependencies = [
  "bitcode",
  "num_enum",
@@ -1335,9 +1315,9 @@ dependencies = [
 
 [[package]]
 name = "muxio-rpc-service-caller"
-version = "0.17.2-alpha"
+version = "0.17.5-alpha"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7d35755fe4259805b40b447156de5a1d85267018a9defeca96256c635232b41c"
+checksum = "406ffc0e7003a14e3f9e9475c17c52ca5412191ee14889e9246ddc22b4f4b6b7"
 dependencies = [
  "async-trait",
  "futures",
@@ -1349,9 +1329,9 @@ dependencies = [
 
 [[package]]
 name = "muxio-rpc-service-endpoint"
-version = "0.17.2-alpha"
+version = "0.17.5-alpha"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "83a55fdcdd8cbb01454b745673a7f2010574b220c1756b92f16bb95bba6ff609"
+checksum = "b55fa2f501a909b3e5885dd8e865c0aea295093c16b893576e319f7b81dcb99c"
 dependencies = [
  "async-trait",
  "bitcode",
@@ -1365,9 +1345,9 @@ dependencies = [
 
 [[package]]
 name = "muxio-tokio-rpc-client"
-version = "0.17.2-alpha"
+version = "0.17.5-alpha"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ff6776ec6b6e9fce704a8c182e0b959827e2ec28917cea431c3478f8516c75b8"
+checksum = "7b70b4b50e6c17dfdaf28f64bb910ca02f523a79b5746145b15e1609e3b54cfa"
 dependencies = [
  "async-trait",
  "bytes",
@@ -1384,9 +1364,9 @@ dependencies = [
 
 [[package]]
 name = "muxio-tokio-rpc-server"
-version = "0.17.2-alpha"
+version = "0.17.5-alpha"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f9ec105bab0d287ac6caae32495992be8b98dec69472e0ebd065d1b682efa43a"
+checksum = "4483f0cf9fae5d51e98cb4dccb3fded2bfed5329384758df525bea066ac69272"
 dependencies = [
  "async-trait",
  "axum",
@@ -1596,18 +1576,18 @@ dependencies = [
 
 [[package]]
 name = "proc-macro2"
-version = "1.0.106"
+version = "1.0.107"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8fd00f0bb2e90d81d1044c2b32617f68fcb9fa3bb7640c23e9c748e53fb30934"
+checksum = "985e7ec9bb745e6ce6535b544d84d6cd6f7ad8bd711c398938ae983b91a766d9"
 dependencies = [
  "unicode-ident",
 ]
 
 [[package]]
 name = "quote"
-version = "1.0.45"
+version = "1.0.47"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "41f2619966050689382d2b44f664f4bc593e129785a36d6ee376ddf37259b924"
+checksum = "1fbf4db142a473a8d80c26bbf18454ed458bf8d26c8219c331daecfdbd079001"
 dependencies = [
  "proc-macro2",
 ]
@@ -1636,9 +1616,9 @@ dependencies = [
 
 [[package]]
 name = "rand"
-version = "0.10.3"
+version = "0.10.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "65c9fb96cbc91e3478eaae79a69fcd3f1ae4ad052e471fe6732fff548984b4af"
+checksum = "8f6fa277c67e6ea590466f04c3fe82cb509f0864fe470643e5570de9514a9b11"
 dependencies = [
  "chacha20",
  "getrandom 0.4.2",
@@ -1801,7 +1781,7 @@ checksum = "e7a5d71263a5a7d47b41f6b3f06ba276f10cc18b0931f1799f710578e2309348"
 dependencies = [
  "proc-macro2",
  "quote",
- "syn 3.0.4",
+ "syn 3.0.10",
 ]
 
 [[package]]
@@ -1862,7 +1842,7 @@ checksum = "a22144e767da4ddd8416dbf383700542ffd8a5dc493dfecedfe1fe3ad03c98ae"
 dependencies = [
  "proc-macro2",
  "quote",
- "syn 3.0.4",
+ "syn 3.0.10",
 ]
 
 [[package]]
@@ -1914,7 +1894,7 @@ dependencies = [
 
 [[package]]
 name = "simd-r-drive"
-version = "0.17.6-alpha"
+version = "0.17.7-alpha"
 dependencies = [
  "async-trait",
  "bitcode",
@@ -1922,11 +1902,10 @@ dependencies = [
  "clap",
  "crc32fast",
  "criterion",
- "dashmap",
  "futures",
  "indoc",
  "memmap2",
- "rand 0.10.3",
+ "rand 0.10.4",
  "rayon",
  "serde",
  "serde_json",
@@ -1942,7 +1921,7 @@ dependencies = [
 
 [[package]]
 name = "simd-r-drive-entry-handle"
-version = "0.17.6-alpha"
+version = "0.17.7-alpha"
 dependencies = [
  "arrow",
  "crc32fast",
@@ -1951,11 +1930,10 @@ dependencies = [
 
 [[package]]
 name = "simd-r-drive-extensions"
-version = "0.17.6-alpha"
+version = "0.17.7-alpha"
 dependencies = [
  "bitcode",
  "doc-comment",
- "serde",
  "simd-r-drive",
  "tempfile",
  "walkdir",
@@ -1963,7 +1941,7 @@ dependencies = [
 
 [[package]]
 name = "simd-r-drive-muxio-service-definition"
-version = "0.17.6-alpha"
+version = "0.17.7-alpha"
 dependencies = [
  "bitcode",
  "muxio-rpc-service",
@@ -1971,7 +1949,7 @@ dependencies = [
 
 [[package]]
 name = "simd-r-drive-ws-client"
-version = "0.17.6-alpha"
+version = "0.17.7-alpha"
 dependencies = [
  "async-trait",
  "muxio-rpc-service",
@@ -1985,7 +1963,7 @@ dependencies = [
 
 [[package]]
 name = "simd-r-drive-ws-server"
-version = "0.17.6-alpha"
+version = "0.17.7-alpha"
 dependencies = [
  "clap",
  "indoc",
@@ -2039,9 +2017,9 @@ dependencies = [
 
 [[package]]
 name = "syn"
-version = "3.0.4"
+version = "3.0.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e6275cddf4610d1775e6d1fe9469b2e77d0f39fd98fb7450901b821e0c53649f"
+checksum = "4ae9ccbea3a7b0b09443036490c8f34a8b1b760fd345e5c0dae0aac718faea79"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -2061,7 +2039,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.2",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix",
  "windows-sys",
@@ -2320,7 +2298,7 @@ dependencies = [
  "http",
  "httparse",
  "log",
- "rand 0.10.3",
+ "rand 0.10.4",
  "sha1 0.11.0",
  "thiserror",
 ]
@@ -2363,9 +2341,9 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "walkdir"
-version = "2.5.0"
+version = "2.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "29790946404f91d9c5d06f9874efddea1dc06c5efe94541a7d6863108e3a5e4b"
+checksum = "b42e295b7452c4604982280d8586001fcad9b8b201cac67bca9771e7a7475403"
 dependencies = [
  "same-file",
  "winapi-util",
@@ -2682,9 +2660,9 @@ dependencies = [
 
 [[package]]
 name = "xxhash-rust"
-version = "0.8.19"
+version = "0.8.21"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "550a2b930b62486a393c52d5c3b84bff264b28aa437ed64694d31e93b1757af7"
+checksum = "40de123dbb523ebcc00d61ec01840ad192578afc378d859f3429caa38308fad5"
 
 [[package]]
 name = "zerocopy"
