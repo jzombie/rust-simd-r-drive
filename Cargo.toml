@@ -24,7 +24,7 @@ exclude = ["experiments/bindings/python", "experiments/bindings/python-ws-client
 resolver = "2"
 [workspace.package]
 authors = ["Jeremy Harris <jeremy.harris@zenosmosis.com>"]
-version = "0.17.7-alpha"
+version = "0.18.0-alpha"
 edition = "2024"
 repository = "https://github.com/jzombie/rust-simd-r-drive"
 license = "Apache-2.0"
@@ -44,28 +44,43 @@ doc-comment = "0.3.4"
 futures = "0.3.32"
 indoc = "2.0.7"
 memmap2 = "0.9.10"
-muxio-rpc-service = "0.17.5-alpha"
-muxio-rpc-service-caller = "0.17.5-alpha"
-muxio-tokio-rpc-client = "0.17.5-alpha"
-muxio-tokio-rpc-server = "0.17.5-alpha"
+muxio-rpc-service = "0.18.0-alpha"
+muxio-rpc-service-caller = "0.18.0-alpha"
+muxio-tokio-rpc-client = "0.18.0-alpha"
+muxio-tokio-rpc-server = "0.18.0-alpha"
 rand = "0.10.3"
 rayon = "1.12.0"
 serde = "1.0.228"
 serde_json = "1.0.150"
 serial_test = "4.0.1"
-simd-r-drive = { path = ".", version = "0.17.7-alpha" }
-simd-r-drive-entry-handle = { path = "./simd-r-drive-entry-handle", version = "0.17.7-alpha" }
-simd-r-drive-muxio-service-definition = { path = "./experiments/simd-r-drive-muxio-service-definition", version = "0.17.7-alpha" }
+simd-r-drive = { path = ".", version = "0.18.0-alpha" }
+simd-r-drive-entry-handle = { path = "./simd-r-drive-entry-handle", version = "0.18.0-alpha" }
+simd-r-drive-muxio-service-definition = { path = "./experiments/simd-r-drive-muxio-service-definition", version = "0.18.0-alpha" }
 tempfile = "3.27.0"
 thousands = "0.2.0"
 tokio = "1.52.3" # Tokio is not used in base `SIMD R Drive`, only extensions
 tracing = "0.1.44"
 tracing-subscriber = "0.3.23"
-walkdir = "2"
+walkdir = "3"
 xxhash-rust = "0.8.15"
 
 [workspace.lints.cargo]
 unused_dependencies = "deny"
+
+[workspace.metadata.release]
+release_branch = "main"
+release_bins = ["simd-r-drive"]
+release_targets = [
+    "x86_64-unknown-linux-musl",
+    "aarch64-unknown-linux-musl",
+    "aarch64-apple-darwin",
+    "x86_64-pc-windows-msvc",
+    "aarch64-pc-windows-msvc",
+]
+release_installer_variant = "generic"
+release_build_args = ["--all-features"]
+release_publish_crates_io = true
+release_github_release = true
 
 [features]
 default = []

@@ -1,0 +1,34 @@
+# Caller for the shared OxDock release pipeline. All logic lives
+# in the reusable workflow; this file only declares the dispatch
+# inputs and forwards them. Add `secrets: inherit` on the job
+# when publishing to a registry (not needed here: publish=false).
+name: release
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_version:
+        description: "Version to release (must equal the resolved version)"
+        required: true
+        type: string
+      dry_run:
+        description: "Dry run only (no publish, binaries, tag, or release)"
+        required: false
+        default: true
+        type: boolean
+      staging_branch:
+        description: "Release branch to dispatch from (defaults to the resolved release branch)"
+        required: false
+        default: ""
+        type: string
+
+jobs:
+  release:
+    permissions: {contents: write}
+    uses: jzombie/rust-oxdock/.github/workflows/generic-release.yml@v0.57.0-alpha
+    secrets:
+      CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+    with:
+      confirm_version: ${{ inputs.confirm_version }}
+      dry_run: ${{ inputs.dry_run }}
+      staging_branch: ${{ inputs.staging_branch }}

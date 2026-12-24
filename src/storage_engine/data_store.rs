@@ -3,14 +3,16 @@ use crate::storage_engine::digest::{
     Xxh3BuildHasher, compute_checksum, compute_hash, compute_hash_batch,
 };
 use crate::storage_engine::simd_copy;
-use crate::storage_engine::{EntryIterator, EntryStream, KeyIndexer};
+use crate::storage_engine::{
+    DataStoreError, DataStoreResult, EntryIterator, EntryStream, KeyIndexer,
+};
 use crate::traits::{DataStoreReader, DataStoreWriter};
 use crate::utils::verify_file_existence;
 use memmap2::Mmap;
-use simd_r_drive_entry_handle::{EntryHandle, EntryMetadata};
+use simd_r_drive_entry_handle::{EntryHandle, EntryMetadata, KeepAlive};
 use std::collections::HashSet;
 use std::convert::From;
-use std::fs::{File, OpenOptions};
+use std::fs::{File, OpenOptions, TryLockError};
 use std::io::{BufWriter, Error, Read, Result, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -30,6 +32,28 @@ pub struct DataStore {
     tail_offset: AtomicU64,
     key_indexer: Arc<RwLock<KeyIndexer>>,
     path: PathBuf,
+    /// The exact sidecar lock-file path opened in `acquire_lock`
+    /// (derived from the resolved storage path), captured at open
+    /// time. Returned verbatim by [`DataStore::lock_path`] without
+    /// re-resolving, so symlink retargeting or `set_current_dir`
+    /// while the store is open cannot make it drift to a different
+    /// store's lock file.
+    lock_path: PathBuf,
+    /// Exclusive lock on the sidecar lock file (`<storage>.lock`).
+    /// Shared via `Arc` with every outstanding `EntryHandle` /
+    /// `EntryIterator` this store hands out (as a type-erased
+    /// keepalive), so the OS advisory lock is held until both this
+    /// `DataStore` **and** all derived handles/iterators are dropped
+    /// — the lock's lifetime covers the `Mmap` lifetime, not just
+    /// the store handle's. See [`DataStore::open`].
+    ///
+    /// **Drop-order invariant:** this field must remain declared
+    /// *after* `file` and `mmap`. Rust drops struct fields
+    /// top-to-bottom, so the buffered writer flushes and the mapping
+    /// unmaps before this field drops and releases the OS lock.
+    /// Moving it above `file`/`mmap` would release the lock while
+    /// buffered writes were still unflushed.
+    _lock_file: Arc<File>,
 }
 
 /// Provides a **consuming sequential** iterator over the valid entries.
@@ -64,60 +88,267 @@ impl From<PathBuf> for DataStore {
 }
 
 impl DataStore {
+    /// Returns the sidecar lock-file path for a storage file:
+    /// `<storage>.lock` next to the storage file (e.g.
+    /// `cache_storage.bin.lock` for `cache_storage.bin`).
+    ///
+    /// The lock is taken on this sidecar file, never on the storage
+    /// file itself: on Windows, byte-range locks on the data file can
+    /// conflict with reads/writes on the mapped file, which a sidecar
+    /// avoids entirely.
+    ///
+    /// Symlinks are resolved best-effort (canonicalizing the target
+    /// if it exists, otherwise its parent directory) so that the
+    /// same backing file reached through different paths — e.g. a
+    /// symlink and its target — maps to the **same** sidecar lock
+    /// file instead of two distinct locks that would both succeed.
+    /// (Hard links to the same inode under different names cannot be
+    /// unified by path resolution; see [`Self::open`].)
+    pub fn lock_path_for(path: &Path) -> PathBuf {
+        crate::utils::append_extension(&Self::resolve_lock_base(path), "lock")
+    }
+
+    /// Resolves `path` for lock-derivation purposes: the canonical
+    /// target if it exists, else the canonical parent joined with
+    /// the file name, else `path` unchanged (e.g. relative paths
+    /// whose parent does not exist).
+    fn resolve_lock_base(path: &Path) -> PathBuf {
+        if let Ok(canonical) = std::fs::canonicalize(path) {
+            return canonical;
+        }
+        if let Some(file_name) = path.file_name() {
+            // Treat a bare relative filename (`store.bin`, whose
+            // parent is `Some("")`) as living in `.` so it resolves
+            // identically to `./store.bin`, and the same before and
+            // after the file is created.
+            let parent = match path.parent() {
+                Some(parent) if !parent.as_os_str().is_empty() => parent,
+                _ => Path::new("."),
+            };
+            if let Ok(canonical_parent) = std::fs::canonicalize(parent) {
+                return canonical_parent.join(file_name);
+            }
+        }
+        path.to_path_buf()
+    }
+
+    /// Returns a keepalive that holds this store's file lock for as
+    /// long as the returned value lives. Attached to every
+    /// `EntryHandle` / `EntryIterator` handed out by this store.
+    fn lock_keepalive(&self) -> Option<KeepAlive> {
+        Some(KeepAlive::from_arc(Arc::clone(&self._lock_file)))
+    }
+
+    /// Returns the exact sidecar lock-file path that was locked
+    /// when this store was opened (captured at open time; never
+    /// re-resolved, so it cannot drift if symlinks are retargeted
+    /// or the working directory changes while the store is open).
+    pub fn lock_path(&self) -> PathBuf {
+        self.lock_path.clone()
+    }
+
+    /// Acquires the exclusive, non-blocking lock for `path`.
+    ///
+    /// Resolves `path` to its canonical storage path **once** and
+    /// returns `(lock_file, resolved_path, lock_path)`: the caller
+    /// must open/map/truncate `resolved_path` (never the raw input
+    /// path), so a symlink retargeted after locking cannot redirect
+    /// I/O to an unlocked target. `lock_path` is the exact sidecar
+    /// path that was locked. The lock is held as long as the
+    /// returned `File` is alive.
+    ///
+    /// # Returns:
+    /// - `Ok((File, PathBuf, PathBuf))`: The locked resolved path
+    ///   and its lock-file path.
+    /// - `Err(DataStoreError::Locked)`: Another handle or process
+    ///   already holds the lock (carries the caller's original
+    ///   `path`). Returned immediately — there is no retry or
+    ///   blocking wait; contention policy (retry later, fall back
+    ///   to another store, fail) is the caller's decision.
+    /// - `Err(DataStoreError::Io)`: The lock file could not be
+    ///   created/opened or locked for another I/O reason.
+    fn acquire_lock(path: &Path) -> DataStoreResult<(File, PathBuf, PathBuf)> {
+        // Fail before creating any sidecar when `path` is already
+        // observably unusable: an existing non-regular file (e.g. a
+        // directory), or a dangling symlink (whose target cannot be
+        // resolved to a single lock file, so locking by link name
+        // could let two links to the same target both proceed).
+        if let Ok(link_metadata) = std::fs::symlink_metadata(path)
+            && link_metadata.file_type().is_symlink()
+        {
+            // Only `NotFound` from canonicalizing an existing symlink
+            // means the target is dangling. Other failures
+            // (PermissionDenied, FilesystemLoop, ...) are real I/O
+            // errors and must propagate unmasked.
+            match std::fs::canonicalize(path) {
+                Ok(_) => {}
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+                    return Err(DataStoreError::Io(Error::new(
+                        std::io::ErrorKind::InvalidInput,
+                        format!(
+                            "storage path '{}' is a dangling symlink and cannot be locked",
+                            path.display()
+                        ),
+                    )));
+                }
+                Err(err) => return Err(DataStoreError::Io(err)),
+            }
+        }
+        if let Ok(metadata) = std::fs::metadata(path)
+            && !metadata.is_file()
+        {
+            return Err(DataStoreError::Io(Error::new(
+                std::io::ErrorKind::InvalidInput,
+                format!("'{}' is not a valid file.", path.display()),
+            )));
+        }
+
+        let resolved_path = Self::resolve_lock_base(path);
+        let lock_path = crate::utils::append_extension(&resolved_path, "lock");
+        let lock_file = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(&lock_path)?;
+        match lock_file.try_lock() {
+            Ok(()) => Ok((lock_file, resolved_path, lock_path)),
+            Err(TryLockError::WouldBlock) => Err(DataStoreError::Locked(path.to_path_buf())),
+            Err(TryLockError::Error(err)) => Err(DataStoreError::Io(err)),
+        }
+    }
+
     /// Opens an **existing** or **new** append-only storage file.
     ///
     /// This function:
-    /// 1. **Opens the file** in read/write mode (creating it if
+    /// 1. **Locks** the storage file exclusively (see below).
+    /// 2. **Opens the file** in read/write mode (creating it if
     ///    necessary).
-    /// 2. **Maps the file** into memory using `mmap` for fast access.
-    /// 3. **Recovers the valid chain** and **builds the key index**
+    /// 3. **Maps the file** into memory using `mmap` for fast access.
+    /// 4. **Recovers the valid chain** and **builds the key index**
     ///    in a single backward pass.
-    /// 4. **Re-maps** the file after recovery to reflect the correct
+    /// 5. **Re-maps** the file after recovery to reflect the correct
     ///    state.
+    ///
+    /// # Multi-process safety (file locking):
+    /// - Before opening/mapping the store, this acquires an
+    ///   exclusive, **non-blocking** OS-level advisory lock on the
+    ///   sidecar file `<storage>.lock` (see [`Self::lock_path_for`]),
+    ///   and holds it for the entire lifetime of the returned
+    ///   `DataStore` — and, via a keepalive attached to every
+    ///   `EntryHandle`/`EntryIterator` handed out, until all such
+    ///   handles are dropped too. The lock therefore covers the
+    ///   `Mmap` lifetime: it is not released while a derived handle
+    ///   still views the mapping. Dropping the `DataStore` and all
+    ///   its handles releases the lock.
+    /// - This guarantees a single writer per storage file across
+    ///   processes: a `DataStore` holds an active `Mmap`, an
+    ///   in-memory key index, and a `tail_offset`, all of which go
+    ///   stale (causing silent corruption or UB) the moment another
+    ///   process appends. Per-operation locking cannot prevent that;
+    ///   the lock must wrap the whole handle lifetime.
+    /// - A second `open()` of the same file **fails immediately**
+    ///   with [`DataStoreError::Locked`] — even from the same
+    ///   process, where a separate `open()` conflicts under
+    ///   `flock`. Once the first handle is dropped, opening succeeds
+    ///   again. There is no waiting/retry inside this crate; callers
+    ///   decide what to do on contention (e.g. retry later, or fall
+    ///   back to a process-scoped store).
+    /// - The `<storage>.lock` file is left behind (empty) after the
+    ///   store is dropped and must never be deleted while a store
+    ///   holds it open — unlinking it would let a new opener lock a
+    ///   different inode and break mutual exclusion. It is safe to
+    ///   remove together with the storage file when no process has
+    ///   the store open.
+    /// - Locking is advisory: it only excludes other cooperative
+    ///   `DataStore` openers, not unrelated tools that ignore the
+    ///   lock file and modify the storage file directly.
+    /// - Symlinked paths are resolved to a single lock file (see
+    ///   [`Self::lock_path_for`]), and dangling symlinks are rejected.
+    ///   Hard links to the same inode under different names are
+    ///   **not** unified (path resolution cannot detect them) —
+    ///   do not open one store through two hard-linked names.
+    /// - The lock file descriptor is close-on-exec (as with all
+    ///   `std::fs::File`s on Unix), so exec'd child processes do not
+    ///   inherit the lock. A child created by `fork()` *without*
+    ///   exec shares the open file description, however, and keeps
+    ///   the lock held until it also closes/exits — avoid holding a
+    ///   `DataStore` across a bare `fork()`.
     ///
     /// # Parameters:
     /// - `path`: The **file path** where the storage is located.
     ///
     /// # Returns:
     /// - `Ok(DataStore)`: A **new storage instance**.
-    /// - `Err(std::io::Error)`: If any file operation fails.
-    pub fn open(path: &Path) -> Result<Self> {
-        let file = Self::open_file_in_append_mode(path)?;
-        let file_len = file.get_ref().metadata()?.len();
-        debug!(file_len, "opened file");
+    /// - `Err(DataStoreError::Locked)`: The file is already open
+    ///   elsewhere (another handle or process).
+    /// - `Err(DataStoreError::Io)`: If any other file operation fails.
+    pub fn open(path: &Path) -> DataStoreResult<Self> {
+        // Lock first, before opening/mapping the store, so a second
+        // opener can never observe (or truncate/recover) a store that
+        // is actively being used elsewhere. All subsequent I/O uses
+        // the resolved path returned with the lock, never the raw
+        // (possibly symlinked) input path.
+        let (lock_file, resolved_path, lock_path) = Self::acquire_lock(path)?;
+        Self::open_with_lock(&resolved_path, Arc::new(lock_file), lock_path, true)
+    }
 
-        let mmap = Self::init_mmap(&file)?;
-        debug!("mmap initialized");
+    /// Opens the store at `path` (already symlink-resolved by
+    /// `acquire_lock`) assuming `lock_file` already holds the
+    /// exclusive lock for it. Truncation recovery retries in a
+    /// loop under the same lock instead of recursively calling
+    /// `open()` (which would try to re-acquire the lock and fail).
+    ///
+    /// When `create` is false (the `open_existing` path), the storage
+    /// file is opened without creation, so a concurrent unlink after
+    /// the existence check surfaces as `NotFound` rather than
+    /// silently recreating an empty store.
+    fn open_with_lock(
+        path: &Path,
+        lock_file: Arc<File>,
+        lock_path: PathBuf,
+        create: bool,
+    ) -> DataStoreResult<Self> {
+        loop {
+            let file = Self::open_file_in_append_mode(path, create)?;
+            let file_len = file.get_ref().metadata()?.len();
+            debug!(file_len, "opened file");
 
-        let mut key_indexer = KeyIndexer::with_capacity(INDEX_BASELINE_CAPACITY);
-        let final_len =
-            Self::recover_valid_chain(&mmap, file.get_ref(), file_len, &mut key_indexer)?;
-        debug!(entries = key_indexer.len(), "chain recovered + index built");
+            let mmap = Self::init_mmap(&file)?;
+            debug!("mmap initialized");
 
-        if final_len < file_len {
-            warn!(
-                "Truncating corrupted data in {} from offset {} to {}.",
-                path.display(),
-                final_len,
-                file_len
-            );
-            drop(mmap);
-            drop(file);
-            let file = OpenOptions::new().read(true).write(true).open(path)?;
-            file.set_len(final_len)?;
-            file.sync_all()?;
-            return Self::open(path);
+            let mut key_indexer = KeyIndexer::with_capacity(INDEX_BASELINE_CAPACITY);
+            let final_len =
+                Self::recover_valid_chain(&mmap, file.get_ref(), file_len, &mut key_indexer)?;
+            debug!(entries = key_indexer.len(), "chain recovered + index built");
+
+            if final_len < file_len {
+                warn!(
+                    "Truncating corrupted data in {} from offset {} to {}.",
+                    path.display(),
+                    final_len,
+                    file_len
+                );
+                drop(mmap);
+                drop(file);
+                let file = OpenOptions::new().read(true).write(true).open(path)?;
+                file.set_len(final_len)?;
+                file.sync_all()?;
+                continue;
+            }
+
+            let mmap_arc = Arc::new(mmap);
+
+            return Ok(Self {
+                file: Arc::new(RwLock::new(file)),
+                mmap: Arc::new(Mutex::new(mmap_arc)),
+                tail_offset: final_len.into(),
+                key_indexer: Arc::new(RwLock::new(key_indexer)),
+                path: path.to_path_buf(),
+                lock_path,
+                _lock_file: lock_file,
+            });
         }
-
-        let mmap_arc = Arc::new(mmap);
-
-        Ok(Self {
-            file: Arc::new(RwLock::new(file)),
-            mmap: Arc::new(Mutex::new(mmap_arc)),
-            tail_offset: final_len.into(),
-            key_indexer: Arc::new(RwLock::new(key_indexer)),
-            path: path.to_path_buf(),
-        })
     }
 
     /// Opens an **existing** append-only storage file.
@@ -132,8 +363,10 @@ impl DataStore {
     /// # Returns:
     /// - `Ok(DataStore)`: A **new storage instance** if the file exists
     ///   and can be opened.
-    /// - `Err(std::io::Error)`: If the file does not exist or is
-    ///   invalid.
+    /// - `Err(DataStoreError::Locked)`: The file is already open
+    ///   elsewhere (see [`Self::open`]).
+    /// - `Err(DataStoreError::Io)`: If the file does not exist, is
+    ///   invalid, or any other file operation fails.
     ///
     /// # Notes:
     /// - Unlike `open()`, this function **does not create** a new
@@ -142,9 +375,17 @@ impl DataStore {
     ///   is returned.
     /// - This is useful in scenarios where the caller needs to **ensure**
     ///   that they are working with an already existing storage file.
-    pub fn open_existing(path: &Path) -> Result<Self> {
+    pub fn open_existing(path: &Path) -> DataStoreResult<Self> {
+        // Verify existence *before* acquiring the lock, so a missing
+        // target fails without creating an orphaned `.lock` sidecar.
+        // Then re-verify the resolved path under the lock and open
+        // without creation: a concurrent unlink after either check
+        // surfaces atomically as `NotFound` from the open syscall
+        // (no `O_CREAT`), never silently recreating an empty store.
         verify_file_existence(path)?;
-        Self::open(path)
+        let (lock_file, resolved_path, lock_path) = Self::acquire_lock(path)?;
+        verify_file_existence(&resolved_path)?;
+        Self::open_with_lock(&resolved_path, Arc::new(lock_file), lock_path, false)
     }
 
     /// Workaround for directly opening in **append mode** causing
@@ -162,11 +403,11 @@ impl DataStore {
     /// # Returns:
     /// - `Ok(BufWriter<File>)`: A buffered writer pointing to the file.
     /// - `Err(std::io::Error)`: If the file could not be opened.
-    fn open_file_in_append_mode(path: &Path) -> Result<BufWriter<File>> {
+    fn open_file_in_append_mode(path: &Path, create: bool) -> Result<BufWriter<File>> {
         let mut file = OpenOptions::new()
             .read(true)
             .write(true)
-            .create(true)
+            .create(create)
             .truncate(false)
             .open(path)?;
         file.seek(SeekFrom::End(0))?;
@@ -288,7 +529,7 @@ impl DataStore {
     pub fn iter_entries(&self) -> EntryIterator {
         let mmap_clone = self.get_mmap_arc();
         let tail_offset = self.tail_offset.load(Ordering::Acquire);
-        EntryIterator::new(mmap_clone, tail_offset)
+        EntryIterator::new(mmap_clone, tail_offset).with_keepalive(self.lock_keepalive())
     }
 
     /// Provides a parallel iterator over all valid entries in the
@@ -315,6 +556,7 @@ impl DataStore {
 
         // Clone the mmap Arc once to be moved into the parallel iterator.
         let mmap_arc = self.get_mmap_arc();
+        let lock_keepalive = self.lock_keepalive();
 
         // Create a parallel iterator over the collected offsets. The
         // `filter_map` operation is the part that will run in parallel
@@ -364,11 +606,12 @@ impl DataStore {
                 debug_assert_aligned_offset(entry_start as u64);
             }
 
-            Some(EntryHandle {
-                mmap_arc: mmap_arc.clone(),
-                range: entry_start..entry_end,
+            Some(EntryHandle::from_arc_mmap_with_keepalive(
+                mmap_arc.clone(),
+                entry_start..entry_end,
                 metadata,
-            })
+                lock_keepalive.clone(),
+            ))
         })
     }
 
@@ -787,11 +1030,12 @@ impl DataStore {
             debug_assert_aligned_offset(entry_start as u64);
         }
 
-        Some(EntryHandle {
-            mmap_arc: mmap_arc.clone(),
-            range: entry_start..entry_end,
+        Some(EntryHandle::from_arc_mmap_with_keepalive(
+            mmap_arc.clone(),
+            entry_start..entry_end,
             metadata,
-        })
+            self.lock_keepalive(),
+        ))
     }
 
     /// Copies an entry handle to a **different storage container**.
@@ -1325,11 +1569,12 @@ impl DataStoreReader for DataStore {
             debug_assert_aligned_offset(entry_start as u64);
         }
 
-        Ok(Some(EntryHandle {
+        Ok(Some(EntryHandle::from_arc_mmap_with_keepalive(
             mmap_arc,
-            range: entry_start..entry_end,
+            entry_start..entry_end,
             metadata,
-        }))
+            self.lock_keepalive(),
+        )))
     }
 
     fn batch_read(&self, keys: &[&[u8]]) -> Result<Vec<Option<EntryHandle>>> {

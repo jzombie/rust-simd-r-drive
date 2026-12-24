@@ -25,6 +25,7 @@ Can be used as a command line interface (CLI) app, or as a library in another ap
     - [Hardware Accelerated, Automated Indexing](#hardware-accelerated-automated-indexing)
 - [Thread Safety and Concurrency Handling](#thread-safety-and-concurrency-handling)
     - [Safe vs. Not Safe](#safe-vs-not-safe)
+      - [Multi-Process Safety (File Locking)](#multi-process-safety-file-locking)
     - [Thread Safety Matrix](#thread-safety-matrix)
 - [Multiple Write Modes](#multiple-write-modes)
   - [Single Entry](#single-entry)
@@ -186,9 +187,31 @@ As content is added, the memory-mapped pages and the indexing are synchronized b
 
 The built-in concurrency mechanisms ensure that `SIMD R Drive` can handle concurrent reads and writes safely in a **single-process, multi-threaded** environment.
 
-However, **multiple instances of the application accessing the same file are not synchronized**, meaning external file locking should be used if multiple processes need to coordinate access to the same storage file.
+Multiple processes are safe too, via built-in file locking (see below): only one process can hold a store open at a time.
 
-> It is not the intention of this core library to provide multiple instance file locking, outside of a multi-threaded environment running in a single process.
+##### Multi-Process Safety (File Locking)
+
+`DataStore::open()` acquires an exclusive, **non-blocking** OS-level advisory lock on a sidecar file — `<storage>.lock` next to the storage file (e.g. `cache_storage.bin.lock`) — **before** opening/mapping the store, and holds it for the entire lifetime of the `DataStore` and of every `EntryHandle`/`EntryIterator` derived from it (the lock covers the mapping lifetime; dropping the store while a handle is alive does not release it). Dropping the `DataStore` and all its handles releases the lock. The sidecar is locked instead of the data file itself, avoiding conflicts with the memory-mapped file on Windows, and symlinked paths resolve to the same lock file as their target.
+
+- A second `open()` of the same file fails immediately with `DataStoreError::Locked(path)` — even from the same process, and even for read-only intent (every handle is a potential writer). After the first handle is dropped, opening succeeds again.
+- There is **no retry/wait loop** inside the library: the caller decides what to do on contention (retry later, fall back to a process-scoped store, or fail). Locking per-operation would not be enough — a second writer would make the first handle's in-memory index, `tail_offset`, and mmap view stale.
+- The empty `<storage>.lock` file is left behind after the store is dropped. **Never delete it while a store holds it open** (a new opener would lock a different inode and break mutual exclusion); remove it together with the storage file when nothing has the store open.
+- Locking is advisory: it excludes other cooperative `DataStore` openers, not unrelated tools that modify the storage file directly.
+
+```rust
+use simd_r_drive::{DataStore, DataStoreError};
+
+let storage = DataStore::open(&path).unwrap();
+
+match DataStore::open(&path) {
+    Err(DataStoreError::Locked(locked_path)) => assert_eq!(locked_path, path),
+    Err(other) => panic!("expected Locked, got: {other}"),
+    Ok(_) => panic!("second open should have been Locked"),
+}
+
+drop(storage);
+let reopened = DataStore::open(&path).unwrap(); // succeeds again
+```
 
 #### Thread Safety Matrix
 
@@ -197,13 +220,12 @@ However, **multiple instances of the application accessing the same file are not
 |-------------------------------------|-------------------------------------------|--------------------------------|-----------------------------------|------------------------------------|
 | **Single Process, Single Thread**   | ✅ Safe                                    | ✅ Safe                         | ✅ Safe                            | ✅ Safe                             |
 | **Single Process, Multi-Threaded**  | ✅ Safe (lock-free, zero-copy)             | ✅ Safe (`RwLock<File>`)        | ✅ Safe (`RwLock<HashMap>`)        | ✅ Safe (`Mutex<Arc<Mmap>>`)        |
-| **Multiple Processes, Shared File** | ⚠️ Unsafe (no cross-process coordination) | ❌ Unsafe (no external locking) | ❌ Unsafe (separate memory spaces) | ❌ Unsafe (risk of race conditions) |
+| **Multiple Processes, Shared File** | ✅ Safe (second open fails fast with `Locked`) | ✅ Safe (single-writer lock, held for handle lifetime) | ✅ Safe (one live index per file) | ✅ Safe (exclusive sidecar lock) |
 
 **Legend**
 
 - ✅ **Safe for single-process, multi-threaded workloads** thanks to `RwLock`, `Mutex`, and `AtomicU64`.
-- ⚠️ **Not safe for multiple processes sharing the same file** unless an external file locking mechanism is used.
-- **If multiple instances need to access the same file, external locking (e.g., `flock`, advisory locking) is required** to prevent corruption.
+- ✅ **Safe across processes**: `DataStore::open()` takes an exclusive, non-blocking lock on `<storage>.lock`; contending opens return `DataStoreError::Locked` immediately instead of racing. Callers choose their own contention policy (retry, fallback store, or fail).
 
 ## Multiple Write Modes
 

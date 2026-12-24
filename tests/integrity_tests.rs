@@ -63,6 +63,12 @@ mod tests {
 
         file.flush().expect("Failed to flush corrupted data");
 
+        // Close the original handle before reopening: a second open of
+        // the same file now fails with `DataStoreError::Locked` while
+        // the first handle is alive (single-writer file locking).
+        drop(entry_handle);
+        drop(storage);
+
         // Reopen storage to reload the corrupted mmap
         let storage =
             DataStore::open(&file_path).expect("Failed to reopen storage after corruption");

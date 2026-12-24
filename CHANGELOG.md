@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/) and this project adheres to
 (or is loosely based on) Semantic Versioning.
 
+## [0.18.0-alpha] - 2026-12-24
+
+### Added
+
+- Single-writer file locking for multi-process safety (#78): `DataStore::open()`/`open_existing()` now acquire an exclusive, non-blocking lock on a sidecar `<storage>.lock` file before opening/mapping the store, and release it only once the `DataStore` **and** every `EntryHandle`/`EntryIterator` derived from it are dropped (the lock is bound to the mmap lifetime via a keepalive on those handles). A second open of the same file (same or another process) fails fast with the new typed `DataStoreError::Locked(path)` error instead of corrupting the store. `DataStore::lock_path_for()`/`lock_path()` expose the sidecar path; symlinked paths resolve to the same lock file, and dangling symlinks are rejected. No retry/wait loop is performed — contention policy is left to the caller.
+
+### Changed
+
+- `DataStore::open()` and `DataStore::open_existing()` now return `Result<DataStore, DataStoreError>` instead of `std::io::Result<DataStore>`. `DataStoreError` converts into `std::io::Error` (`Locked` maps to `ErrorKind::WouldBlock`), so `?` propagation into `std::io::Result` functions keeps working.
+- `open_existing()` pre-checks existence before locking (so missing paths create no orphaned sidecar), re-verifies the symlink-resolved path under the lock, and opens with `.create(false)` (closing a TOCTOU race where a concurrent unlink could silently recreate the store).
+- `simd-r-drive-entry-handle`: `EntryHandle` gained a private keepalive field (supplied at construction via `from_arc_mmap_with_keepalive`) and its `mmap_arc` field is now private (use `mmap_ptr()` for non-owning inspection); struct-literal construction of `EntryHandle` across crates is no longer possible. `DataStore::get_path()` now returns the symlink-resolved storage path that was locked at open.
+
 ## [0.17.7-alpha] - 2026-11-30
 
 ### Changed
