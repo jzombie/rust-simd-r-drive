@@ -67,6 +67,21 @@ xxhash-rust = "0.8.15"
 [workspace.lints.cargo]
 unused_dependencies = "deny"
 
+[workspace.metadata.release]
+release_branch = "main"
+release_bins = ["simd-r-drive"]
+release_targets = [
+    "x86_64-unknown-linux-musl",
+    "aarch64-unknown-linux-musl",
+    "aarch64-apple-darwin",
+    "x86_64-pc-windows-msvc",
+    "aarch64-pc-windows-msvc",
+]
+release_installer_variant = "generic"
+release_build_args = ["--all-features"]
+release_publish_crates_io = true
+release_github_release = true
+
 [features]
 default = []
 expose-internal-api = []
