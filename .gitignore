@@ -7,6 +7,7 @@
 .codegraph
 *.patch
 out.txt
+*.bin.lock
 
 # Local Cargo overrides
 .cargo/config.toml
