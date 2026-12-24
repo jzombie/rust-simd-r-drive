@@ -149,6 +149,12 @@ mod tests {
         );
 
         // Step 4: Reopen Storage and Verify Data Integrity
+        // The pre-compaction store *and* its outstanding entry handle
+        // must be dropped first: while either is alive it holds the
+        // file lock, so reopening would fail with
+        // `DataStoreError::Locked`.
+        drop(retrieved_struct);
+        drop(storage);
         let storage = DataStore::open(&path).expect("Failed to reopen storage after compaction");
 
         // Verify that only the latest versions remain

@@ -1,7 +1,7 @@
 use crate::storage_engine::constants::*;
 use crate::storage_engine::digest::*;
 use memmap2::Mmap;
-use simd_r_drive_entry_handle::{EntryHandle, EntryMetadata};
+use simd_r_drive_entry_handle::{EntryHandle, EntryMetadata, KeepAlive};
 use std::collections::HashSet;
 use std::sync::Arc;
 
@@ -22,6 +22,16 @@ pub struct EntryIterator {
     mmap: Arc<Mmap>, // Borrow from Arc<Mmap> (zero-copy)
     cursor: u64,
     seen_keys: HashSet<u64, Xxh3BuildHasher>,
+    /// Keepalive for the store's file lock: keeps the OS lock held
+    /// while this iterator (and handles it produced) are alive, even
+    /// if the originating `DataStore` is dropped first.
+    ///
+    /// **Drop-order invariant:** this field must remain declared
+    /// *after* `mmap`. Rust drops struct fields top-to-bottom, so
+    /// the mapping unmaps before this guard drops and releases the
+    /// OS lock. Moving it above `mmap` would release the lock while
+    /// pages from the mapping are still live.
+    keepalive: Option<KeepAlive>,
 }
 
 impl EntryIterator {
@@ -43,7 +53,16 @@ impl EntryIterator {
             mmap,
             cursor: tail_offset,
             seen_keys: HashSet::with_hasher(Xxh3BuildHasher),
+            keepalive: None,
         }
+    }
+
+    /// Attaches a [`KeepAlive`] (e.g. the originating store's file
+    /// lock guard) so the underlying resource stays guarded for as
+    /// long as this iterator — and any handle it yields — is alive.
+    pub(crate) fn with_keepalive(mut self, keepalive: Option<KeepAlive>) -> Self {
+        self.keepalive = keepalive;
+        self
     }
 
     #[inline]
@@ -118,10 +137,11 @@ impl Iterator for EntryIterator {
             return self.next();
         }
 
-        Some(EntryHandle {
-            mmap_arc: Arc::clone(&self.mmap),
-            range: entry_start..entry_end,
+        Some(EntryHandle::from_arc_mmap_with_keepalive(
+            Arc::clone(&self.mmap),
+            entry_start..entry_end,
             metadata,
-        })
+            self.keepalive.clone(),
+        ))
     }
 }

@@ -1,21 +1,77 @@
 use super::constants::METADATA_SIZE;
 use crate::EntryMetadata;
 use memmap2::{Mmap, MmapMut};
+use std::any::Any;
 use std::ops::Range;
 use std::sync::Arc;
+
+/// Type-erased keepalive for an external resource (e.g. the
+/// single-writer file lock guarding a file-backed store).
+///
+/// Holding a `KeepAlive` keeps the wrapped resource alive for exactly
+/// as long as the owning [`EntryHandle`] (or iterator) lives. This
+/// lets a store bind its OS file lock to the lifetime of the
+/// memory mapping it hands out: dropping the `DataStore` alone does
+/// not release the lock while any `EntryHandle` derived from it is
+/// still alive.
+#[derive(Clone)]
+pub struct KeepAlive(
+    // Never read — holding the value alive is the entire purpose.
+    #[allow(dead_code)] Arc<dyn Any + Send + Sync>,
+);
+
+impl KeepAlive {
+    /// Wraps an owned value in a shared keepalive.
+    pub fn new<T: Any + Send + Sync>(value: T) -> Self {
+        Self(Arc::new(value))
+    }
+
+    /// Wraps an existing `Arc` in a type-erased keepalive; clones of
+    /// the keepalive share ownership of the same underlying value.
+    pub fn from_arc<T: Any + Send + Sync>(arc: Arc<T>) -> Self {
+        Self(arc as Arc<dyn Any + Send + Sync>)
+    }
+}
+
+// The held resource is only ever dropped (never accessed through
+// shared references), so unwinding across it cannot observe it in
+// an inconsistent state.
+impl std::panic::RefUnwindSafe for KeepAlive {}
+
+impl std::fmt::Debug for KeepAlive {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "KeepAlive(..)")
+    }
+}
 
 /// Zero-copy owner of a sub-slice in an `Arc<Mmap>`.
 /// Provides access to the bytes of an entry as long as this struct is alive.
 #[derive(Debug, Clone)]
 pub struct EntryHandle {
-    /// The underlying memory map.
-    pub mmap_arc: Arc<Mmap>,
+    /// The underlying memory map. Private so safe callers cannot
+    /// clone the `Arc<Mmap>` out from under the [`KeepAlive`] guard:
+    /// every live view of the mapping must go through this handle
+    /// (or a clone of it), keeping the guard — and thus any OS lock
+    /// it represents — alive for exactly the mapping's lifetime.
+    /// Use [`Self::mmap_ptr`] for non-owning inspection.
+    mmap_arc: Arc<Mmap>,
 
     /// The range of bytes within the memory-mapped file corresponding to the payload.
     pub range: Range<usize>,
 
     /// Metadata associated with the entry, including key hash and checksum.
     pub metadata: EntryMetadata,
+
+    /// Optional keepalive for an external resource tied to the
+    /// mapping's lifetime (e.g. the store's file lock), kept alive
+    /// for exactly as long as this handle is.
+    ///
+    /// **Drop-order invariant:** this field must remain declared
+    /// *after* `mmap_arc`. Rust drops struct fields top-to-bottom,
+    /// so the mapping unmaps before this guard drops and releases
+    /// any OS lock it represents. Moving it above `mmap_arc` would
+    /// release the lock while pages from the mapping are still live.
+    keepalive: Option<KeepAlive>,
 }
 
 impl EntryHandle {
@@ -109,6 +165,7 @@ impl EntryHandle {
             mmap_arc: Arc::new(ro),
             range: 0..bytes.len(),
             metadata,
+            keepalive: None,
         })
     }
 
@@ -131,11 +188,34 @@ impl EntryHandle {
         range: Range<usize>,
         metadata: EntryMetadata,
     ) -> Self {
+        Self::from_arc_mmap_with_keepalive(mmap_arc, range, metadata, None)
+    }
+
+    /// Wrap a region in an existing `Arc<Mmap>` without copying, and
+    /// attach a [`KeepAlive`] that lives exactly as long as this
+    /// handle. File-backed stores use this to keep their OS file lock
+    /// held until every outstanding handle (and thus every live
+    /// view of the mapping) has been dropped, even if the store
+    /// itself is dropped first.
+    pub fn from_arc_mmap_with_keepalive(
+        mmap_arc: Arc<Mmap>,
+        range: Range<usize>,
+        metadata: EntryMetadata,
+        keepalive: Option<KeepAlive>,
+    ) -> Self {
         Self {
             mmap_arc,
             range,
             metadata,
+            keepalive,
         }
+    }
+
+    /// Returns a non-owning pointer to the underlying mapping.
+    /// The pointer is valid only while `self` is alive and must
+    /// not be used to extend the mapping's lifetime.
+    pub fn mmap_ptr(&self) -> *const u8 {
+        self.mmap_arc.as_ptr()
     }
 
     /// Returns a zero-copy reference to the sub-slice of bytes corresponding to the entry.
@@ -181,6 +261,7 @@ impl EntryHandle {
             mmap_arc: Arc::clone(&self.mmap_arc), // Keeps same mmap reference
             range: self.range.clone(),
             metadata: self.metadata.clone(),
+            keepalive: self.keepalive.clone(), // Keeps same guard alive
         }
     }
 

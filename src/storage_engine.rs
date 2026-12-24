@@ -4,6 +4,9 @@ pub use constants::*;
 mod data_store;
 pub use data_store::*;
 
+mod data_store_error;
+pub use data_store_error::*;
+
 mod entry_iterator;
 pub use entry_iterator::*;
 
