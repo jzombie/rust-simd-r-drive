@@ -33,9 +33,23 @@ jobs:
           python-version: "3.13"
 
       - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.14.0"
+
+      # The integration script invokes `cargo run` directly, and the
+      # wheel build needs Cargo too. Hosted runners ship Rust, but
+      # explicitly export its bin directory for subsequent steps on
+      # all OSes (bash, including Git Bash on windows-latest, is used
+      # throughout this job) instead of relying on image PATH defaults.
+      # setup-uv above puts `uv` itself on PATH independently.
+      - name: Add Cargo to PATH
         run: |
-          curl -LsSf https://astral.sh/uv/install.sh | sh
-          echo "$HOME/.cargo/bin" >> $GITHUB_PATH
+          if command -v cygpath >/dev/null 2>&1; then
+            cygpath -w "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          else
+            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          fi
         shell: bash
 
       - name: Run integration and unit tests
